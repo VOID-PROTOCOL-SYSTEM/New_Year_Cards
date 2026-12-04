@@ -92,3 +92,13 @@ body{overflow-x:hidden}
 .final.on{display:grid}.final b{font:inherit;animation:fin 1s ease-out}
 @keyframes fin{0%{transform:scale(1.8);opacity:0}25%{opacity:1}100%{transform:scale(.9);opacity:.85}}
 .mt{position:fixed;left:68px;bottom:22px;z-index:40;font:11px var(--mono);letter-spacing:.2em;color:var(--g);background:rgba(5,4,13,.7);border:1px solid var(--g);padding:8px 12px;cursor:pointer;box-shadow:0 0 12px rgba(0,255,159,.4)}.mt:hover{background:rgba(0,255,159,.15)}.playing .mt{display:none}
+.gate{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;border:0;color:inherit;font:inherit;cursor:pointer;background:rgba(5,4,13,.9);backdrop-filter:blur(10px);transition:opacity .5s,transform .5s}.gate.out{opacity:0;transform:scale(1.15);pointer-events:none}.gate .big{display:block}
+.ring{display:grid;place-items:center;width:clamp(140px,34vw,200px);aspect-ratio:1;border-radius:50%;border:2px solid var(--m);box-shadow:0 0 30px var(--m),inset 0 0 30px rgba(255,45,120,.35);animation:ringp 1.6s ease-in-out infinite}.ring b{font:700 15px var(--d);letter-spacing:.2em;color:#fff;text-shadow:0 0 10px var(--m);text-align:center;padding:0 14px}
+@keyframes ringp{50%{transform:scale(1.08);box-shadow:0 0 60px var(--m),inset 0 0 40px rgba(255,45,120,.5)}}
+/* music-reactive: --beat spikes on each bass hit (lub-dub), --bass is the smoothed low-end level */
+.halo{animation:none;transform:translate(-50%,50%) scale(calc(1 + var(--beat,0)*.12));opacity:calc(.75 + var(--bass,0)*.25)}
+.sun{transform:translate(-50%,8%) scale(calc(1 + var(--beat,0)*.05))}
+.big{transform:scale(calc(1 + var(--beat,0)*.025))}.n27{transform:scale(calc(1 + var(--beat,0)*.035));filter:brightness(calc(1 + var(--beat,0)*.3))}
+.u{box-shadow:0 0 calc(14px + var(--beat,0)*26px) rgba(0,245,255,calc(.4 + var(--beat,0)*.45)),inset 0 0 14px rgba(0,245,255,.1)}
+.vig{box-shadow:inset 0 0 calc(40px + var(--beat,0)*160px) rgba(255,45,120,calc(var(--beat,0)*.55))}
+.floor i{opacity:calc(.6 + var(--bass,0)*.4)}.beam{opacity:calc(.55 + var(--bass,0)*.6)}.sky-line{filter:brightness(calc(1 + var(--beat,0)*.35))}.lights{filter:brightness(calc(1 + var(--beat,0)*.8))}.cn{box-shadow:0 0 calc(12px + var(--beat,0)*22px) var(--c)}
