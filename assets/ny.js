@@ -122,44 +122,48 @@
     return f;
   }
 
-  /* ── background music + beat detection (fades out 5 s before midnight, returns ~1 s after the video ends) ── */
-  var M = { hold: function () {}, hardStop: function () {}, release: function () {} }, onBeat = null;
+  /* ── background music + beat sync (fades out 5 s before midnight, returns ~1 s after the video ends) ── */
+  var M = { begin: function () {}, hold: function () {}, hardStop: function () {}, release: function () {} }, onBeat = null;
   function initMusic() {
     if (!NY.music) return;
-    var a = new Audio(base + NY.music), want = true, held = false, playing = false, vol = 0, t, btn = el('button', 'mt', '♪ MUSIC ON');
-    var ac, an, gain, buf, avg = 0, last = 0, fake = 0, beat = 0, bass = 0, dirty = false, root = document.documentElement.style;
+    var a = new Audio(base + NY.music), want = true, held = false, playing = false, vol = 0, t, btn = el('button', 'mt', '♪ MUSIC ON'), extra = +(q.get('delay') || NY.beatDelay || 0);
+    var ac, an, gain, fb, pl, lo = 2, hi = 7, avgF = 0, peakF = 1e-9, peakL = 1e-6, last = 0, lt = 0, beat = 0, bass = 0, dirty = false, Q = [], root = document.documentElement.style;
     try { want = localStorage.getItem('music') !== 'off'; } catch (e) {}
     a.loop = true; a.volume = 0; a.preload = 'auto'; btn.hidden = true; B.appendChild(btn);
     a.addEventListener('canplay', function () { btn.hidden = false; }); btn.textContent = want ? '♪ MUSIC ON' : '♪ MUSIC OFF';
     function setVol(v) { vol = v; if (gain) gain.gain.value = v; else a.volume = v; }
     function fade(to, ms, cb) { clearInterval(t); var from = vol, n = Math.max(1, ms / 50 | 0), i = 0; t = setInterval(function () { i++; setVol(Math.max(0, Math.min(1, from + (to - from) * i / n))); if (i >= n) { clearInterval(t); if (cb) cb(); } }, 50); }
-    function graph() {   // Web Audio tap so the page can feel the bass; built inside a real tap so it is allowed to run
+    function graph() {   // analyser sits BEFORE the fade gain, so fades never look like beats
       var AC = window.AudioContext || window.webkitAudioContext; if (ac || !AC || reduce) return;
       try {
-        ac = new AC(); var s = ac.createMediaElementSource(a); gain = ac.createGain(); gain.gain.value = vol; an = ac.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .5; buf = new Uint8Array(an.frequencyBinCount);
-        s.connect(gain); gain.connect(an); an.connect(ac.destination); a.volume = 1; loop();
+        ac = new AC(); var s = ac.createMediaElementSource(a); gain = ac.createGain(); gain.gain.value = vol; an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = .2; fb = new Float32Array(an.frequencyBinCount); pl = new Float32Array(an.frequencyBinCount);
+        var bw = ac.sampleRate / an.fftSize; lo = Math.max(1, Math.round(40 / bw)); hi = Math.max(lo + 1, Math.round(150 / bw));
+        s.connect(an); an.connect(gain); gain.connect(ac.destination); a.volume = 1; loop();
       } catch (e) { ac = an = gain = null; }
     }
-    function pulse(x) { beat = Math.max(beat, x); }
-    function thump(x) { pulse(x); setTimeout(function () { pulse(x * .55); }, 170); }   // lub-dub
+    function lat() { return Math.max(0, Math.min(600, ((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000 - 20) + extra); }   // line visuals up with what the ear hears
     function loop() {
-      requestAnimationFrame(loop); var now = performance.now(), i;
+      requestAnimationFrame(loop); var now = performance.now(), n = 0, hit = 0, i;
       if (an && playing) {
-        an.getByteFrequencyData(buf); var b = 0; for (i = 1; i <= 6; i++) b += buf[i]; b /= 1530;
-        bass += (b - bass) * .3; avg += (b - avg) * .02;
-        if (b > .25 && b > avg * 1.25 + .05 && now - last > 240) { last = now; thump(1); if (onBeat) onBeat(); }
-      } else bass *= .9;
-      if (playing && vol > .1 && now - last > 2500 && now - fake > 900) { fake = now; thump(.7); }   // gentle heartbeat if the track has no clear beat
-      beat *= .9;
+        an.getFloatFrequencyData(fb); var dt = Math.min(100, now - (lt || now)) / 16.7, w = 1 - Math.pow(.96, dt), L = 0, f = 0, c;   // frame-rate independent
+        for (i = lo; i <= hi; i++) { c = Math.pow(10, fb[i] / 20); L += c; f += Math.max(0, c - pl[i]); pl[i] = c; }   // L = bass level, f = spectral flux (new bass energy = an onset)
+        L /= (hi - lo + 1); f /= (hi - lo + 1);
+        peakL = Math.max(peakL * Math.pow(.998, dt), L); n = L / peakL; peakF = Math.max(peakF * Math.pow(.998, dt), f);
+        if (f / peakF > .25 && f > avgF * 2.2 && now - last > 260) { last = now; hit = Math.min(1, .6 + (f / Math.max(avgF, 1e-12) - 2.2) * .08); }
+        avgF += (f - avgF) * w;
+        var k = Math.min(1, vol / .3); n *= k; if (k < .5) hit = 0;
+        Q.push({ at: now + lat(), n: n, hit: hit });
+      } else Q.push({ at: now, n: 0, hit: 0 });
+      lt = now;
+      while (Q.length && Q[0].at <= now) { var it = Q.shift(); bass += (it.n - bass) * .45; if (it.hit) { beat = Math.max(beat, it.hit); if (onBeat) onBeat(); if (q.get('debug')) (window.__beats = window.__beats || []).push(now); } }
+      beat *= Math.pow(.87, Math.min(100, now - (window.__pt || now)) / 16.7); window.__pt = now;
       if (beat > .003 || bass > .003) { root.setProperty('--beat', beat.toFixed(3)); root.setProperty('--bass', bass.toFixed(3)); dirty = true; }
       else if (dirty) { root.setProperty('--beat', 0); root.setProperty('--bass', 0); dirty = false; }
     }
     function start(g) { if (!want || held) return; if (g) graph(); if (ac && ac.state === 'suspended') ac.resume(); var p = a.play(); if (p && p.then) p.then(function () { playing = true; fade(.5, 1500); }).catch(function () {}); }
     function stop(ms) { if (!playing) return; fade(0, ms, function () { a.pause(); playing = false; }); }
-    ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) { document.addEventListener(ev, function () { if (!playing || !ac) start(true); }, true); });
     btn.onclick = function () { want = !want; try { localStorage.setItem('music', want ? 'on' : 'off'); } catch (e) {} btn.textContent = want ? '♪ MUSIC ON' : '♪ MUSIC OFF'; want ? start(true) : stop(300); };
-    M = { hold: function () { held = true; stop(3500); }, hardStop: function () { held = true; stop(250); }, release: function () { held = false; setTimeout(function () { start(true); }, 1000); } };
-    start();
+    M = { begin: function () { start(true); }, hold: function () { held = true; stop(3500); }, hardStop: function () { held = true; stop(250); }, release: function () { held = false; setTimeout(function () { start(true); }, 1000); } };
   }
 
   /* ── countdown helpers ── */
@@ -187,7 +191,7 @@
 
     var gate = el('button', 'gate', '<span class="eyebrow">// ENCRYPTED CARD</span><span class="big glitch" data-text="' + name + '">' + name + '</span><span class="ring"><b>TAP TO ENTER</b></span><span class="hint">sound on · best with headphones</span>'); B.appendChild(gate);
     gate.onclick = function () {
-      gate.classList.add('out'); setTimeout(function () { gate.remove(); }, 600);
+      M.begin(); gate.classList.add('out'); setTimeout(function () { gate.remove(); }, 600);
       if (!armed) {   // "bless" the video element during a real tap so it may play with sound later (iOS/Chrome)
         armed = true; v.preload = 'auto'; v.volume = 0;
         var p = v.play(); if (p && p.then) p.then(function () { if (!revealed) { v.pause(); v.currentTime = 0; } v.volume = 1; }).catch(function () { v.volume = 1; });
@@ -248,7 +252,8 @@
       var ms = first - Date.now(); if (ms > 0) setCd($('#lcd'), ms); else { $('#lcd').style.display = 'none'; $('#lsub').textContent = 'IT IS 2027. GO OPEN YOUR CARDS.'; }
       cds.forEach(function (o) { var m = o.t - Date.now(), p = parts(m); o.a.classList.toggle('open', m <= 0); o.st.textContent = m > 0 ? 'LOCKED // T-' + (p[0] ? p[0] + 'D ' : '') + pad(p[1]) + ':' + pad(p[2]) + ':' + pad(p[3]) : 'UNLOCKED // OPEN ME'; });
     }
-    tick(); setInterval(tick, 1000); boot(); if (!B.querySelector('.boot')) scramble($('h1')); $('h1').addEventListener('mouseenter', function () { scramble($('h1')); });
+    tick(); setInterval(tick, 1000); var gate = el('button', 'gate', '<span class="eyebrow">// SIGNAL FROM ' + esc(NY.from).toUpperCase() + '</span><span class="big glitch" data-text="NEW YEAR 2027">NEW YEAR 2027</span><span class="ring"><b>TAP TO ENTER</b></span><span class="hint">sound on · best with headphones</span>'); B.appendChild(gate);
+    gate.onclick = function () { M.begin(); gate.classList.add('out'); setTimeout(function () { gate.remove(); }, 600); boot(); if (!B.querySelector('.boot')) scramble($('h1')); }; $('h1').addEventListener('mouseenter', function () { scramble($('h1')); });
   }
 
   fetch(base + 'cards.json').then(function (r) { return r.json(); }).then(function (j) { NY = j; initMusic(); B.dataset.page === 'card' ? cardPage() : landing(); })
