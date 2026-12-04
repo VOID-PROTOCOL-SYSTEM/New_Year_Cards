@@ -127,10 +127,11 @@
   function initMusic() {
     if (!NY.music) return;
     var a = new Audio(base + NY.music), want = true, held = false, playing = false, vol = 0, t, btn = el('button', 'mt', '♪ MUSIC ON'), extra = +(q.get('delay') || NY.beatDelay || 0);
-    var ac, an, gain, fb, pl, lo = 2, hi = 7, avgF = 0, peakF = 1e-9, peakL = 1e-6, last = 0, lt = 0, beat = 0, bass = 0, dirty = false, Q = [], root = document.documentElement.style;
+    var ac, an, gain, fb, pl, lo = 2, hi = 7, avgF = 0, peakF = 1e-9, peakL = 1e-6, last = 0, lt = 0, beat = 0, bass = 0, dirty = false, Q = [], BM = null, bi = 0, lastPos = 0, bn = 0, looping = false, root = document.documentElement.style;
     try { want = localStorage.getItem('music') !== 'off'; } catch (e) {}
     a.loop = true; a.volume = 0; a.preload = 'auto'; btn.hidden = true; B.appendChild(btn);
-    a.addEventListener('canplay', function () { btn.hidden = false; }); btn.textContent = want ? '♪ MUSIC ON' : '♪ MUSIC OFF';
+    a.addEventListener('canplay', function () { btn.hidden = false; });
+    if (NY.beats) fetch(base + NY.beats).then(function (r) { return r.json(); }).then(function (j) { BM = j.beats; }).catch(function () {});   // pre-analysed beat times: exact sync btn.textContent = want ? '♪ MUSIC ON' : '♪ MUSIC OFF';
     function setVol(v) { vol = v; if (gain) gain.gain.value = v; else a.volume = v; }
     function fade(to, ms, cb) { clearInterval(t); var from = vol, n = Math.max(1, ms / 50 | 0), i = 0; t = setInterval(function () { i++; setVol(Math.max(0, Math.min(1, from + (to - from) * i / n))); if (i >= n) { clearInterval(t); if (cb) cb(); } }, 50); }
     function graph() {   // analyser sits BEFORE the fade gain, so fades never look like beats
@@ -138,13 +139,21 @@
       try {
         ac = new AC(); var s = ac.createMediaElementSource(a); gain = ac.createGain(); gain.gain.value = vol; an = ac.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = .2; fb = new Float32Array(an.frequencyBinCount); pl = new Float32Array(an.frequencyBinCount);
         var bw = ac.sampleRate / an.fftSize; lo = Math.max(1, Math.round(40 / bw)); hi = Math.max(lo + 1, Math.round(150 / bw));
-        s.connect(an); an.connect(gain); gain.connect(ac.destination); a.volume = 1; loop();
+        s.connect(an); an.connect(gain); gain.connect(ac.destination); a.volume = 1; runLoop();
       } catch (e) { ac = an = gain = null; }
     }
+    function runLoop() { if (!looping && !reduce) { looping = true; loop(); } }
+    function hw() { return ac ? ((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000 : 0; }
     function lat() { return Math.max(0, Math.min(600, ((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000 - 20) + extra); }   // line visuals up with what the ear hears
     function loop() {
       requestAnimationFrame(loop); var now = performance.now(), n = 0, hit = 0, i;
-      if (an && playing) {
+      if (BM && playing) {   // beat map: pulse exactly when the track's own beat plays, lined up with the speaker delay
+        var pos = a.currentTime - (Math.min(600, hw()) + extra) / 1000, dB = Math.min(100, now - (lt || now)) / 16.7, k0 = Math.min(1, vol / .3);
+        if (pos < lastPos - .5) bi = 0; lastPos = pos;
+        while (bi < BM.length && BM[bi][0] <= pos) { if (pos - BM[bi][0] < .12) hit = Math.max(hit, .3 + .7 * BM[bi][1]); bi++; }
+        bn = Math.max(bn * Math.pow(.93, dB), hit * .85); n = bn * k0; if (k0 < .5) hit = 0;
+        Q.push({ at: now, n: n, hit: hit });
+      } else if (an && playing) {
         an.getFloatFrequencyData(fb); var dt = Math.min(100, now - (lt || now)) / 16.7, w = 1 - Math.pow(.96, dt), L = 0, f = 0, c;   // frame-rate independent
         for (i = lo; i <= hi; i++) { c = Math.pow(10, fb[i] / 20); L += c; f += Math.max(0, c - pl[i]); pl[i] = c; }   // L = bass level, f = spectral flux (new bass energy = an onset)
         L /= (hi - lo + 1); f /= (hi - lo + 1);
@@ -155,12 +164,12 @@
         Q.push({ at: now + lat(), n: n, hit: hit });
       } else Q.push({ at: now, n: 0, hit: 0 });
       lt = now;
-      while (Q.length && Q[0].at <= now) { var it = Q.shift(); bass += (it.n - bass) * .45; if (it.hit) { beat = Math.max(beat, it.hit); if (onBeat) onBeat(); if (q.get('debug')) (window.__beats = window.__beats || []).push(now); } }
+      while (Q.length && Q[0].at <= now) { var it = Q.shift(); bass += (it.n - bass) * .45; if (it.hit) { beat = Math.max(beat, it.hit); if (onBeat) onBeat(); if (q.get('debug')) (window.__beats = window.__beats || []).push([now, a.currentTime]); } }
       beat *= Math.pow(.87, Math.min(100, now - (window.__pt || now)) / 16.7); window.__pt = now;
       if (beat > .003 || bass > .003) { root.setProperty('--beat', beat.toFixed(3)); root.setProperty('--bass', bass.toFixed(3)); dirty = true; }
       else if (dirty) { root.setProperty('--beat', 0); root.setProperty('--bass', 0); dirty = false; }
     }
-    function start(g) { if (!want || held) return; if (g) graph(); if (ac && ac.state === 'suspended') ac.resume(); var p = a.play(); if (p && p.then) p.then(function () { playing = true; fade(.5, 1500); }).catch(function () {}); }
+    function start(g) { if (!want || held) return; if (g) graph(); runLoop(); if (ac && ac.state === 'suspended') ac.resume(); var p = a.play(); if (p && p.then) p.then(function () { playing = true; fade(.5, 1500); }).catch(function () {}); }
     function stop(ms) { if (!playing) return; fade(0, ms, function () { a.pause(); playing = false; }); }
     btn.onclick = function () { want = !want; try { localStorage.setItem('music', want ? 'on' : 'off'); } catch (e) {} btn.textContent = want ? '♪ MUSIC ON' : '♪ MUSIC OFF'; want ? start(true) : stop(300); };
     M = { begin: function () { start(true); }, hold: function () { held = true; stop(3500); }, hardStop: function () { held = true; stop(250); }, release: function () { held = false; setTimeout(function () { start(true); }, 1000); } };
