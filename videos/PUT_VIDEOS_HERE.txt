@@ -1,1 +1,1 @@
-Put kaviya.mp4 (and the other card videos) in here. Names must match cards.json.
+Put kaviya.mp4 and background.mp3 in here. Names must match cards.json.

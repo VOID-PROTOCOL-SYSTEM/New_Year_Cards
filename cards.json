@@ -1,8 +1,17 @@
 {
   "unlock": "2027-01-01T00:00:00+11:00",
   "from": "Vaibhav",
+  "music": "videos/background.mp3",
   "cards": [
-    { "slug": "kaviya", "name": "Kaviya", "video": "videos/kaviya.mp4" },
-    { "slug": "aditya", "name": "Aditya", "video": "videos/aditya.mp4" }
+    {
+      "slug": "kaviya",
+      "name": "Kaviya",
+      "video": "videos/kaviya.mp4"
+    },
+    {
+      "slug": "aditya",
+      "name": "aditya",
+      "video": "videos/aditya.mp4"
+    }
   ]
 }

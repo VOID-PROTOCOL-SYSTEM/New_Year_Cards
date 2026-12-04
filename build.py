@@ -15,6 +15,8 @@ STUB = """<!DOCTYPE html>
 <link rel="stylesheet" href="../assets/ny.css">
 </head><body data-page="card" data-card="{slug}" data-base="../"><script src="../assets/ny.js"></script></body></html>
 """
+if cfg.get("music"):
+    print(f"music: {cfg['music']} ->", "found" if (ROOT / cfg["music"]).exists() else "MISSING (the site works without it)")
 for c in cfg["cards"]:
     d = ROOT / c["slug"]; d.mkdir(exist_ok=True)
     (d / "index.html").write_text(STUB.format(name=html.escape(c["name"]), slug=html.escape(c["slug"])), encoding="utf-8")
