@@ -202,13 +202,12 @@
   /* ── CARD VIEW: locked placeholder -> final countdown -> video -> end screen ── */
   function cardView(card) {
     var t = at(card), name = esc(card.name.toUpperCase()), revealed = false, held = false, ended = false, lastS = 0, wl = null, over = null, blobUrl = null, entered = false, abort = window.AbortController ? new AbortController() : null;
-    var lock = el('main', 'lock', '<a class="back" href="' + root + '">⌂ ALL CARDS</a><div class="eyebrow">// INCOMING TRANSMISSION FOR</div><h1 class="big glitch" data-text="' + name + '">' + name + '</h1><div class="n27">20<s>2</s>7</div>' +
+    var lock = el('main', 'lock', '<div class="eyebrow">// INCOMING TRANSMISSION FOR</div><h1 class="big glitch" data-text="' + name + '">' + name + '</h1><div class="n27">20<s>2</s>7</div>' +
       '<div class="sub" id="sub">YOUR CARD UNLOCKS AT MIDNIGHT</div><div class="cd" id="cd">' + cdMarkup() + '</div><button class="btn" id="go" style="display:none">ARM</button>' +
       '<div class="stat" id="stat" style="display:none"><div class="ldb"><i id="ldi"></i></div><span id="ldt">LOADING YOUR CARD</span><span id="wkt"></span></div>' +
       '<p class="hint" id="hint">Keep this page open and it will open itself at midnight.</p>');
     var fin = el('div', 'final'); B.appendChild(lock); sparkle($('.n27', lock)); B.appendChild(fin);
     var go = $('#go', lock), cd = $('#cd', lock), hint = $('#hint', lock), ldt = $('#ldt', lock), ldi = $('#ldi', lock), wkt = $('#wkt', lock);
-    $('.back', lock).onclick = function (e) { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); nav(null); } };
     $('h2', endEl).innerHTML = 'HAPPY NEW YEAR,<br>' + name; $('.sub', endEl).textContent = '— ' + NY.from.toUpperCase();
     var dl = $('#dl', endEl); dl.href = U(card.video); dl.setAttribute('download', card.slug + '-new-year-2027.mp4');
 
