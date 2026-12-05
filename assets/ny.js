@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var B = document.body, base = B.dataset.base || '', NY;
+  var B = document.body, base = B.dataset.base || '', NY, root = (function () { var u = new URL(base || './', location.href); u.search = ''; u.hash = ''; return u.href; })(), U = function (p) { return root + p; };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var q = new URLSearchParams(location.search);
@@ -48,6 +48,7 @@
       burstAt: function (x, y) { if (run) burst(x * dpr, y * dpr); },
       spark: function (x, y) { if (run && P.length < 600) P.push({ x: x * dpr, y: y * dpr, vx: (Math.random() - .5) * 2 * dpr, vy: (Math.random() - .5) * 2 * dpr, l: 1, d: .045, c: COL[Math.random() * COL.length | 0] }); },
       confetti: function (n) { for (var i = 0; i < n; i++) { var left = i % 2; piece(left ? 0 : W, H, (left ? 1 : -1) * (3 + Math.random() * 9) * dpr, -(9 + Math.random() * 11) * dpr); } },
+      pause: function () { run = false; }, resume: function () { if (!run) { run = true; requestAnimationFrame(frame); } },
       stop: function () { run = false; c.clearRect(0, 0, W, H); }
     };
   }
@@ -126,12 +127,16 @@
   var M = { begin: function () {}, hold: function () {}, hardStop: function () {}, release: function () {} }, onBeat = null;
   function initMusic() {
     if (!NY.music) return;
-    var a = new Audio(base + NY.music), want = true, held = false, playing = false, vol = 0, t, btn = el('button', 'mt', '♪ MUSIC ON'), extra = +(q.get('delay') || NY.beatDelay || 0);
+    var a = new Audio(U(NY.music)), want = true, held = false, playing = false, vol = 0, t, btn = el('button', 'mt', '♪ MUSIC ON'), extra = +(q.get('delay') || NY.beatDelay || 0);
     var ac, an, gain, fb, pl, lo = 2, hi = 7, avgF = 0, peakF = 1e-9, peakL = 1e-6, last = 0, lt = 0, beat = 0, bass = 0, dirty = false, Q = [], BM = null, bi = 0, lastPos = 0, bn = 0, looping = false, root = document.documentElement.style;
     try { want = localStorage.getItem('music') !== 'off'; } catch (e) {}
     a.loop = true; a.volume = 0; a.preload = 'auto'; btn.hidden = true; B.appendChild(btn);
     a.addEventListener('canplay', function () { btn.hidden = false; });
-    if (NY.beats) fetch(base + NY.beats).then(function (r) { return r.json(); }).then(function (j) { BM = j.beats; }).catch(function () {});   // pre-analysed beat times: exact sync btn.textContent = want ? '♪ MUSIC ON' : '♪ MUSIC OFF';
+    // each page is a fresh load, so remember where the track was and carry on from there (plus the time that passed)
+    function savePos() { try { if (playing) sessionStorage.setItem('musicPos', JSON.stringify([a.currentTime, Date.now()])); } catch (e) {} }
+    setInterval(savePos, 500); addEventListener('pagehide', savePos);
+    a.addEventListener('loadedmetadata', function () { try { var s = JSON.parse(sessionStorage.getItem('musicPos')); if (s && a.duration) a.currentTime = (s[0] + (Date.now() - s[1]) / 1000) % a.duration; } catch (e) {} });
+    if (NY.beats) fetch(U(NY.beats)).then(function (r) { return r.json(); }).then(function (j) { BM = j.beats; }).catch(function () {});   // pre-analysed beat times: exact sync btn.textContent = want ? '♪ MUSIC ON' : '♪ MUSIC OFF';
     function setVol(v) { vol = v; if (gain) gain.gain.value = v; else a.volume = v; }
     function fade(to, ms, cb) { clearInterval(t); var from = vol, n = Math.max(1, ms / 50 | 0), i = 0; t = setInterval(function () { i++; setVol(Math.max(0, Math.min(1, from + (to - from) * i / n))); if (i >= n) { clearInterval(t); if (cb) cb(); } }, 50); }
     function graph() {   // analyser sits BEFORE the fade gain, so fades never look like beats
@@ -184,82 +189,85 @@
     e._t = setInterval(function () { var o = ''; for (var k = 0; k < text.length; k++) o += text[k] === ' ' ? ' ' : (k / text.length * 26 < f ? text[k] : G[Math.random() * G.length | 0]); e.textContent = o; if (++f > 26) { clearInterval(e._t); e.textContent = text; } }, 32);
   }
 
-  /* ── CARD PAGE: locked placeholder -> midnight sequence -> video -> home button ── */
-  function cardPage() {
-    var card = NY.cards.filter(function (c) { return c.slug === B.dataset.card; })[0] || NY.cards[0], t = at(card), name = esc(card.name.toUpperCase());
-    var sc = scene(), armed = false, revealed = false, bars = '';
-    for (var i = 0; i < 10; i++) bars += '<div class="bar" style="--i:' + i + '"></div>';
-    var lock = el('main', 'lock', '<div class="eyebrow">// INCOMING TRANSMISSION FOR</div><h1 class="big glitch" data-text="' + name + '">' + name + '</h1><div class="n27">20<s>2</s>7</div>' +
+  /* ── APP: one page, many views. Music, scene and video player live outside the views, so nothing restarts when you move around ── */
+  var app = { entered: false, cur: null, busy: false }, sc, player, v, endEl, bx;
+  function cardBy(slug) { return NY.cards.filter(function (c) { return c.slug === slug; })[0]; }
+  function silentWav() { var n = 800, d = new DataView(new ArrayBuffer(44 + n)), s = function (o, t) { for (var i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); }; s(0, 'RIFF'); d.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); s(36, 'data'); d.setUint32(40, n, true); for (var i = 0; i < n; i++) d.setUint8(44 + i, 128); return URL.createObjectURL(new Blob([d], { type: 'audio/wav' })); }
+  function bless() {   // inside the one real tap: let this video element play with sound for the rest of the visit (survives source changes)
+    var s = silentWav(); v.src = s; v.loop = true; v.volume = 0;
+    var done = function () { if (v.src === s) { v.pause(); v.removeAttribute('src'); } v.loop = false; v.volume = 1; }, p = v.play();
+    if (p && p.then) p.then(done).catch(done); else done();
+  }
+
+  /* ── CARD VIEW: locked placeholder -> final countdown -> video -> end screen ── */
+  function cardView(card) {
+    var t = at(card), name = esc(card.name.toUpperCase()), revealed = false, held = false, ended = false, lastS = 0, wl = null, over = null, blobUrl = null, entered = false, abort = window.AbortController ? new AbortController() : null;
+    var lock = el('main', 'lock', '<a class="back" href="' + root + '">⌂ ALL CARDS</a><div class="eyebrow">// INCOMING TRANSMISSION FOR</div><h1 class="big glitch" data-text="' + name + '">' + name + '</h1><div class="n27">20<s>2</s>7</div>' +
       '<div class="sub" id="sub">YOUR CARD UNLOCKS AT MIDNIGHT</div><div class="cd" id="cd">' + cdMarkup() + '</div><button class="btn" id="go" style="display:none">ARM</button>' +
       '<div class="stat" id="stat" style="display:none"><div class="ldb"><i id="ldi"></i></div><span id="ldt">LOADING YOUR CARD</span><span id="wkt"></span></div>' +
-      '<p class="hint" id="hint">Tap once so the sound is allowed to play. Then keep this page open and it will open itself at midnight.</p>');
-    var player = el('section', 'player', '<video playsinline preload="none"></video><canvas></canvas><div class="prog"><i></i></div><div class="ctl"><button id="mute">SOUND ON</button><button id="fs">FULLSCREEN</button></div>' +
-      '<div class="end"><div class="eyebrow">// TRANSMISSION COMPLETE</div><h2 class="big">HAPPY NEW YEAR,<br>' + name + '</h2><div class="sub">— ' + esc(NY.from).toUpperCase() + '</div><div class="row"><a class="btn" href="' + base + '">⌂ HOME</a><button class="btn alt" id="again">↻ REPLAY</button><a class="btn alt" download="' + esc(card.slug) + '-new-year-2027.mp4" href="' + base + card.video + '">⇩ DOWNLOAD</a></div><p class="hint">More cards are waiting for you on the home page.</p></div>');
-    B.appendChild(lock); sparkle($('.n27', lock)); var fin = el('div', 'final'), lastS = 0; B.appendChild(fin); B.appendChild(player); B.appendChild(el('div', 'flash')); var bx = el('div', 'bars', bars); B.appendChild(bx);
-    var v = $('video', player), go = $('#go'), sub = $('#sub'), cd = $('#cd'), hint = $('#hint'), end = $('.end', player), over = null;
-    var blobUrl = null, blessed = false, swapped = false, ended = false, entered = false, wl = null, ldt = $('#ldt'), ldi = $('#ldi'), wkt = $('#wkt');
+      '<p class="hint" id="hint">Keep this page open and it will open itself at midnight.</p>');
+    var fin = el('div', 'final'); B.appendChild(lock); sparkle($('.n27', lock)); B.appendChild(fin);
+    var go = $('#go', lock), cd = $('#cd', lock), hint = $('#hint', lock), ldt = $('#ldt', lock), ldi = $('#ldi', lock), wkt = $('#wkt', lock);
+    $('.back', lock).onclick = function (e) { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); nav(null); } };
+    $('h2', endEl).innerHTML = 'HAPPY NEW YEAR,<br>' + name; $('.sub', endEl).textContent = '— ' + NY.from.toUpperCase();
+    var dl = $('#dl', endEl); dl.href = U(card.video); dl.setAttribute('download', card.slug + '-new-year-2027.mp4');
 
-    var gate = el('button', 'gate', '<span class="eyebrow">// ENCRYPTED CARD</span><span class="big glitch" data-text="' + name + '">' + name + '</span><span class="ring"><b>TAP TO ENTER</b></span><span class="hint">sound on · best with headphones</span>'); B.appendChild(gate);
-    gate.onclick = function () {
-      M.begin(); gate.classList.add('out'); setTimeout(function () { gate.remove(); }, 600);
-      entered = true; wake();
-      if (!armed) {   // "bless" this video element during a real tap (with a silent clip) so it may play with sound later, even after its source changes
-        armed = true; v.src = silentWav(); v.loop = true; v.volume = 0;
-        var p = v.play(); var done = function () { if (!revealed) { v.pause(); v.loop = false; } v.volume = 1; blessed = true; ready(); };
-        if (p && p.then) p.then(done).catch(done); else done();
-        if (t > Date.now()) { $('#stat').style.display = ''; loadVideo(); }
-      }
-      if (t <= Date.now()) return reveal();
-      go.style.display = ''; go.textContent = 'ARMED // STAND BY'; go.className = 'btn armed'; hint.textContent = 'Locked in. Keep this page open, it will open itself at midnight.';
-    };
-    function silentWav() { var n = 800, d = new DataView(new ArrayBuffer(44 + n)), s = function (o, t) { for (var i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); }; s(0, 'RIFF'); d.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); s(36, 'data'); d.setUint32(40, n, true); for (var i = 0; i < n; i++) d.setUint8(44 + i, 128); return URL.createObjectURL(new Blob([d], { type: 'audio/wav' })); }
-    function useVideo() { if (swapped) return; swapped = true; v.src = blobUrl || (base + card.video); v.load(); }
-    function ready() { if (blessed && blobUrl && !revealed) useVideo(); }
+    function useVideo() { v.src = blobUrl || U(card.video); v.loop = false; v.load(); }
     function loadVideo() {   // download the whole card now, so midnight never waits on the network
       var type = /\.webm$/i.test(card.video) ? 'video/webm' : 'video/mp4';
       function prog(f, got) { ldi.style.width = (f * 100).toFixed(0) + '%'; ldt.textContent = f > 0 ? 'LOADING YOUR CARD ' + (f * 100 | 0) + '%' : 'LOADING YOUR CARD ' + (got / 1e6).toFixed(1) + ' MB'; }
-      fetch(base + card.video).then(function (r) {
+      fetch(U(card.video), abort ? { signal: abort.signal } : {}).then(function (r) {
         if (!r.ok) throw 0; var total = +r.headers.get('content-length') || 0, got = 0, chunks = [], rd = r.body && r.body.getReader ? r.body.getReader() : null;
         if (!rd) return r.blob();
         return (function pump() { return rd.read().then(function (x) { if (x.done) return new Blob(chunks, { type: type }); chunks.push(x.value); got += x.value.length; prog(total ? got / total : 0, got); return pump(); }); })();
-      }).then(function (b) { blobUrl = URL.createObjectURL(b); ldi.style.width = '100%'; ldt.textContent = 'CARD LOADED ✓'; ldt.className = 'ok'; ready(); })
-        .catch(function () { ldt.textContent = 'WILL STREAM AT MIDNIGHT'; });
+      }).then(function (b) { blobUrl = URL.createObjectURL(b); ldi.style.width = '100%'; ldt.textContent = 'CARD LOADED ✓'; ldt.className = 'ok'; })
+        .catch(function () { if (!ldt.className) ldt.textContent = 'WILL STREAM AT MIDNIGHT'; });
     }
     function setWk(ok) { wkt.textContent = ok ? 'SCREEN STAYS AWAKE ✓' : 'KEEP YOUR SCREEN ON'; wkt.className = ok ? 'ok' : ''; }
     function wake() {   // stop the phone locking its screen while it waits for midnight
       if (!navigator.wakeLock) return setWk(false);
       navigator.wakeLock.request('screen').then(function (l) { wl = l; setWk(true); l.addEventListener('release', function () { wl = null; if (entered && !ended) setWk(false); }); }).catch(function () { setWk(false); });
     }
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && entered && !wl && !ended) wake(); });
-    var shownOpen = false, held = false;
-    setInterval(function () {
+    function vis() { if (document.visibilityState === 'visible' && entered && !wl && !ended && !revealed) wake(); }
+    document.addEventListener('visibilitychange', vis);
+
+    var tk = setInterval(function () {
       var ms = t - Date.now(); setCd(cd, ms);
       if (ms <= 5000 && !held) { held = true; M.hold(); }
       var s = Math.ceil(ms / 1000);
       if (ms > 0 && ms <= 10000 && !revealed) { if (s !== lastS) { lastS = s; fin.innerHTML = '<b>' + s + '</b>'; fin.classList.add('on'); sc.launch(); } } else fin.classList.remove('on');
-      if (ms <= 0 && !revealed) {
-        if (armed) return reveal();
-        if (!shownOpen) { shownOpen = true; cd.style.display = 'none'; sub.textContent = 'THE WAIT IS OVER'; go.textContent = 'OPEN YOUR CARD'; go.className = 'btn hot'; hint.textContent = 'Tap to open. Sound on.'; }
-      }
+      if (ms <= 0 && !revealed && app.entered) reveal(false);
     }, 250);
 
-    function reveal() {
-      if (revealed) return; revealed = true; B.classList.add('midnight', 'playing'); M.hardStop(); fin.classList.remove('on'); bx.className = 'bars in';
-      setTimeout(function () {
-        lock.style.display = 'none'; sc.stop(); useVideo(); player.classList.add('on'); bx.className = 'bars out';
-        v.currentTime = 0; v.muted = false; var p = v.play();
+    function reveal(fast) {   // fast = arrived here by tapping a card on the home page (the shutter has already played)
+      if (revealed) return; revealed = true; B.classList.add('playing', 'vid'); M.hardStop(); fin.classList.remove('on');
+      function play() {
+        lock.style.display = 'none'; sc.pause(); player.classList.add('on'); useVideo(); v.currentTime = 0; v.muted = false; var p = v.play();
         if (p && p.catch) p.catch(function () { v.muted = true; $('#mute').textContent = 'TAP FOR SOUND'; v.play(); });
-      }, 650);
+      }
+      if (fast) return play();
+      B.classList.add('midnight'); bx.className = 'bars in';
+      setTimeout(function () { play(); bx.className = 'bars out'; }, 650);
     }
-    v.ontimeupdate = function () { if (v.duration) $('.prog i', player).style.width = v.currentTime / v.duration * 100 + '%'; };
-    v.onended = function () { if (!revealed || !swapped) return; ended = true; if (wl) wl.release(); B.classList.remove('playing'); M.release(); end.classList.add('show'); over = fx($('canvas', player), { auto: true }); over.confetti(220); over.barrage(8); };
-    v.onclick = function () { v.paused ? v.play() : v.pause(); };
-    $('#mute').onclick = function () { v.muted = !v.muted; this.textContent = v.muted ? 'SOUND OFF' : 'SOUND ON'; };
-    $('#fs').onclick = function () { var f = player.requestFullscreen || player.webkitRequestFullscreen; if (f) f.call(player); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); };
-    $('#again').onclick = function () { end.classList.remove('show'); ended = false; B.classList.add('playing'); M.hardStop(); if (over) over.stop(); v.currentTime = 0; v.play(); };
+    v.onended = function () { if (!revealed) return; ended = true; if (wl) wl.release(); B.classList.remove('vid'); M.release(); endEl.classList.add('show'); over = fx($('canvas', player), { auto: true }); over.confetti(220); over.barrage(8); };
+    $('#again').onclick = function () { endEl.classList.remove('show'); ended = false; B.classList.add('vid'); M.hardStop(); if (over) over.stop(); v.currentTime = 0; v.play(); if (!wl) wake(); };
+
+    return {
+      enter: function (fast) {
+        entered = true; wake();
+        if (t <= Date.now()) return reveal(fast);
+        go.style.display = ''; go.textContent = 'ARMED // STAND BY'; go.className = 'btn armed'; hint.textContent = 'Locked in. Keep this page open, it opens itself at midnight.'; $('#stat', lock).style.display = ''; loadVideo();
+      },
+      unmount: function () {
+        clearInterval(tk); document.removeEventListener('visibilitychange', vis); if (wl) wl.release(); if (abort) abort.abort(); if (over) over.stop();
+        v.onended = null; v.pause(); v.removeAttribute('src'); v.load(); if (blobUrl) URL.revokeObjectURL(blobUrl);
+        player.classList.remove('on'); endEl.classList.remove('show'); B.classList.remove('midnight', 'playing', 'vid'); lock.remove(); fin.remove(); sc.resume();
+        if (revealed || held) M.release();
+      }
+    };
   }
 
-  /* ── LANDING PAGE ── */
+  /* ── LANDING VIEW ── */
   function boot() {
     try { if (sessionStorage.getItem('b')) return; sessionStorage.setItem('b', '1'); } catch (e) {}
     var b = el('div', 'boot', '<pre></pre><small>PRESS ANY KEY TO SKIP</small>'), pre = $('pre', b), L = ['> NEW_YEAR.EXE v2027', '> loading synthwave ........ OK', '> mounting /cards ......... ' + NY.cards.length + ' FILES', '> fireworks ............... ARMED', '> awaiting midnight_'], i = 0, done = false;
@@ -268,26 +276,58 @@
     ['click', 'keydown', 'touchstart'].forEach(function (e) { b.addEventListener(e, fin); }); document.addEventListener('keydown', fin, { once: true });
     (function nx() { if (done) return; if (i >= L.length) return setTimeout(fin, 500); pre.textContent += (i ? '\n' : '') + L[i++]; setTimeout(nx, 240); })();
   }
-  function landing() {
-    scene();
+  function landingView() {
     var first = NY.cards.reduce(function (m, c) { return Math.min(m, at(c)); }, Infinity);
     var pg = el('main', 'page', '<div class="eyebrow">// SIGNAL FROM ' + esc(NY.from).toUpperCase() + '</div><h1 class="big glitch" data-text="NEW YEAR">NEW YEAR</h1><div class="n27">20<s>2</s>7</div>' +
       '<div class="sub" id="lsub">A FEW CARDS. ONE MIDNIGHT.</div><div class="cd" id="lcd" style="margin-top:20px">' + cdMarkup() + '</div><div class="grid"></div><div class="foot">MADE WITH NEON, FIREWORKS & TOO MUCH PYTHON</div>');
     B.appendChild(pg); sparkle($('.n27', pg)); var grid = $('.grid', pg), cds = [];
     NY.cards.forEach(function (c, i) {
-      var a = el('a', 'card', '<span class="tag">CARD ' + pad(i + 1) + '</span><h2>' + esc(c.name.toUpperCase()) + '</h2><div class="st"></div><span class="go">OPEN →</span>'); a.href = base + c.slug + '/';
+      var a = el('a', 'card', '<span class="tag">CARD ' + pad(i + 1) + '</span><h2>' + esc(c.name.toUpperCase()) + '</h2><div class="st"></div><span class="go">OPEN →</span>'); a.href = U(c.slug + '/');
+      a.addEventListener('click', function (e) { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); nav(c.slug); } });
       a.addEventListener('mousemove', function (e) { var r = a.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; a.style.setProperty('--mx', x + 'px'); a.style.setProperty('--my', y + 'px'); if (!reduce) a.style.transform = 'perspective(800px) rotateX(' + ((y / r.height - .5) * -9) + 'deg) rotateY(' + ((x / r.width - .5) * 9) + 'deg) translateY(-3px)'; });
       a.addEventListener('mouseleave', function () { a.style.transform = ''; });
       grid.appendChild(a); cds.push({ a: a, st: $('.st', a), t: at(c) });
     });
     function tick() {
-      var ms = first - Date.now(); if (ms > 0) setCd($('#lcd'), ms); else { $('#lcd').style.display = 'none'; $('#lsub').textContent = 'IT IS 2027. GO OPEN YOUR CARDS.'; }
+      var ms = first - Date.now(); if (ms > 0) setCd($('#lcd', pg), ms); else { $('#lcd', pg).style.display = 'none'; $('#lsub', pg).textContent = 'IT IS 2027. GO OPEN YOUR CARDS.'; }
       cds.forEach(function (o) { var m = o.t - Date.now(), p = parts(m); o.a.classList.toggle('open', m <= 0); o.st.textContent = m > 0 ? 'LOCKED // T-' + (p[0] ? p[0] + 'D ' : '') + pad(p[1]) + ':' + pad(p[2]) + ':' + pad(p[3]) : 'UNLOCKED // OPEN ME'; });
     }
-    tick(); setInterval(tick, 1000); var gate = el('button', 'gate', '<span class="eyebrow">// SIGNAL FROM ' + esc(NY.from).toUpperCase() + '</span><span class="big glitch" data-text="NEW YEAR 2027">NEW YEAR 2027</span><span class="ring"><b>TAP TO ENTER</b></span><span class="hint">sound on · best with headphones</span>'); B.appendChild(gate);
-    gate.onclick = function () { M.begin(); gate.classList.add('out'); setTimeout(function () { gate.remove(); }, 600); boot(); if (!B.querySelector('.boot')) scramble($('h1')); }; $('h1').addEventListener('mouseenter', function () { scramble($('h1')); });
+    tick(); var tk = setInterval(tick, 1000); $('h1', pg).addEventListener('mouseenter', function () { scramble($('h1', pg)); });
+    return { enter: function (fast) { if (fast) scramble($('h1', pg)); }, unmount: function () { clearInterval(tk); pg.remove(); } };
   }
 
-  fetch(base + 'cards.json').then(function (r) { return r.json(); }).then(function (j) { NY = j; initMusic(); B.dataset.page === 'card' ? cardPage() : landing(); })
+  /* ── router: the address bar and back button still work, but nothing reloads ── */
+  function mount(slug) { var c = slug && cardBy(slug); app.cur = c ? cardView(c) : landingView(); document.title = c ? c.name + ' // NEW YEAR 2027' : 'NEW YEAR // 2027'; }
+  function slugNow() { var rp = new URL(root).pathname, p = location.pathname.slice(rp.length).replace(/index\.html$/, '').replace(/\/$/, ''); return cardBy(p) ? p : null; }
+  function nav(slug, push) {
+    if (app.busy) return; app.busy = true; bx.className = 'bars in';
+    setTimeout(function () {
+      app.cur.unmount(); if (push !== false) history.pushState({}, '', root + (slug ? slug + '/' : '') + location.search);
+      mount(slug); app.cur.enter(true); bx.className = 'bars out'; scrollTo(0, 0); setTimeout(function () { app.busy = false; }, 500);
+    }, 520);
+  }
+
+  function init() {
+    sc = scene(); var bars = ''; for (var i = 0; i < 10; i++) bars += '<div class="bar" style="--i:' + i + '"></div>';
+    player = el('section', 'player', '<video playsinline preload="none"></video><canvas></canvas><div class="prog"><i></i></div><div class="ctl"><button id="mute">SOUND ON</button><button id="fs">FULLSCREEN</button></div>' +
+      '<div class="end"><div class="eyebrow">// TRANSMISSION COMPLETE</div><h2 class="big"></h2><div class="sub"></div><div class="row"><a class="btn" id="home" href="' + root + '">⌂ HOME</a><button class="btn alt" id="again">↻ REPLAY</button><a class="btn alt" id="dl">⇩ DOWNLOAD</a></div><p class="hint">More cards are waiting for you on the home page.</p></div>');
+    B.appendChild(player); B.appendChild(el('div', 'flash')); bx = el('div', 'bars', bars); B.appendChild(bx);
+    v = $('video', player); endEl = $('.end', player);
+    v.ontimeupdate = function () { if (v.duration) $('.prog i', player).style.width = v.currentTime / v.duration * 100 + '%'; };
+    v.onclick = function () { v.paused ? v.play() : v.pause(); };
+    $('#mute').onclick = function () { v.muted = !v.muted; this.textContent = v.muted ? 'SOUND OFF' : 'SOUND ON'; };
+    $('#fs').onclick = function () { var f = player.requestFullscreen || player.webkitRequestFullscreen; if (f) f.call(player); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); };
+    $('#home').onclick = function (e) { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); nav(null); } };
+    var slug = slugNow(), c = cardBy(slug); mount(slug); history.replaceState({}, '', location.href);
+    addEventListener('popstate', function () { nav(slugNow(), false); });
+    var gate = el('button', 'gate', '<span class="eyebrow">' + (c ? '// ENCRYPTED CARD' : '// SIGNAL FROM ' + esc(NY.from).toUpperCase()) + '</span><span class="big glitch" data-text="' + (c ? esc(c.name.toUpperCase()) : 'NEW YEAR 2027') + '">' + (c ? esc(c.name.toUpperCase()) : 'NEW YEAR 2027') + '</span><span class="ring"><b>TAP TO ENTER</b></span><span class="hint">sound on · best with headphones</span>'); B.appendChild(gate);
+    gate.onclick = function () {   // the one tap: starts the music and unlocks sound for the video, for every page that follows
+      M.begin(); bless(); app.entered = true; gate.classList.add('out'); setTimeout(function () { gate.remove(); }, 600);
+      if (!c) { boot(); if (!B.querySelector('.boot')) scramble($('h1')); }
+      app.cur.enter(false);
+    };
+  }
+
+  fetch(base + 'cards.json').then(function (r) { return r.json(); }).then(function (j) { NY = j; initMusic(); init(); })
     .catch(function (e) { B.textContent = 'Could not load cards.json (' + e + '). If you opened this from a file, serve it: python -m http.server'; });
 })();
