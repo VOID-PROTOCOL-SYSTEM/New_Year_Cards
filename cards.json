@@ -1,7 +1,9 @@
 {
+  "siteUrl": "https://void-protocol-system.github.io/New_Year_Cards/",
   "unlock": "2027-01-01T00:00:00+11:00",
   "from": "Vaibhav",
   "music": "videos/background.mp3",
+  "beats": "videos/background.beats.json",
   "cards": [
     {
       "slug": "kaviya",

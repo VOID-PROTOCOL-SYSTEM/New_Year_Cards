@@ -191,23 +191,46 @@
     for (var i = 0; i < 10; i++) bars += '<div class="bar" style="--i:' + i + '"></div>';
     var lock = el('main', 'lock', '<div class="eyebrow">// INCOMING TRANSMISSION FOR</div><h1 class="big glitch" data-text="' + name + '">' + name + '</h1><div class="n27">20<s>2</s>7</div>' +
       '<div class="sub" id="sub">YOUR CARD UNLOCKS AT MIDNIGHT</div><div class="cd" id="cd">' + cdMarkup() + '</div><button class="btn" id="go" style="display:none">ARM</button>' +
+      '<div class="stat" id="stat" style="display:none"><div class="ldb"><i id="ldi"></i></div><span id="ldt">LOADING YOUR CARD</span><span id="wkt"></span></div>' +
       '<p class="hint" id="hint">Tap once so the sound is allowed to play. Then keep this page open and it will open itself at midnight.</p>');
     var player = el('section', 'player', '<video playsinline preload="none"></video><canvas></canvas><div class="prog"><i></i></div><div class="ctl"><button id="mute">SOUND ON</button><button id="fs">FULLSCREEN</button></div>' +
       '<div class="end"><div class="eyebrow">// TRANSMISSION COMPLETE</div><h2 class="big">HAPPY NEW YEAR,<br>' + name + '</h2><div class="sub">— ' + esc(NY.from).toUpperCase() + '</div><div class="row"><a class="btn" href="' + base + '">⌂ HOME</a><button class="btn alt" id="again">↻ REPLAY</button><a class="btn alt" download="' + esc(card.slug) + '-new-year-2027.mp4" href="' + base + card.video + '">⇩ DOWNLOAD</a></div><p class="hint">More cards are waiting for you on the home page.</p></div>');
     B.appendChild(lock); sparkle($('.n27', lock)); var fin = el('div', 'final'), lastS = 0; B.appendChild(fin); B.appendChild(player); B.appendChild(el('div', 'flash')); var bx = el('div', 'bars', bars); B.appendChild(bx);
     var v = $('video', player), go = $('#go'), sub = $('#sub'), cd = $('#cd'), hint = $('#hint'), end = $('.end', player), over = null;
-    v.src = base + card.video;
+    var blobUrl = null, blessed = false, swapped = false, ended = false, entered = false, wl = null, ldt = $('#ldt'), ldi = $('#ldi'), wkt = $('#wkt');
 
     var gate = el('button', 'gate', '<span class="eyebrow">// ENCRYPTED CARD</span><span class="big glitch" data-text="' + name + '">' + name + '</span><span class="ring"><b>TAP TO ENTER</b></span><span class="hint">sound on · best with headphones</span>'); B.appendChild(gate);
     gate.onclick = function () {
       M.begin(); gate.classList.add('out'); setTimeout(function () { gate.remove(); }, 600);
-      if (!armed) {   // "bless" the video element during a real tap so it may play with sound later (iOS/Chrome)
-        armed = true; v.preload = 'auto'; v.volume = 0;
-        var p = v.play(); if (p && p.then) p.then(function () { if (!revealed) { v.pause(); v.currentTime = 0; } v.volume = 1; }).catch(function () { v.volume = 1; });
+      entered = true; wake();
+      if (!armed) {   // "bless" this video element during a real tap (with a silent clip) so it may play with sound later, even after its source changes
+        armed = true; v.src = silentWav(); v.loop = true; v.volume = 0;
+        var p = v.play(); var done = function () { if (!revealed) { v.pause(); v.loop = false; } v.volume = 1; blessed = true; ready(); };
+        if (p && p.then) p.then(done).catch(done); else done();
+        if (t > Date.now()) { $('#stat').style.display = ''; loadVideo(); }
       }
       if (t <= Date.now()) return reveal();
       go.style.display = ''; go.textContent = 'ARMED // STAND BY'; go.className = 'btn armed'; hint.textContent = 'Locked in. Keep this page open, it will open itself at midnight.';
     };
+    function silentWav() { var n = 800, d = new DataView(new ArrayBuffer(44 + n)), s = function (o, t) { for (var i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); }; s(0, 'RIFF'); d.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); s(36, 'data'); d.setUint32(40, n, true); for (var i = 0; i < n; i++) d.setUint8(44 + i, 128); return URL.createObjectURL(new Blob([d], { type: 'audio/wav' })); }
+    function useVideo() { if (swapped) return; swapped = true; v.src = blobUrl || (base + card.video); v.load(); }
+    function ready() { if (blessed && blobUrl && !revealed) useVideo(); }
+    function loadVideo() {   // download the whole card now, so midnight never waits on the network
+      var type = /\.webm$/i.test(card.video) ? 'video/webm' : 'video/mp4';
+      function prog(f, got) { ldi.style.width = (f * 100).toFixed(0) + '%'; ldt.textContent = f > 0 ? 'LOADING YOUR CARD ' + (f * 100 | 0) + '%' : 'LOADING YOUR CARD ' + (got / 1e6).toFixed(1) + ' MB'; }
+      fetch(base + card.video).then(function (r) {
+        if (!r.ok) throw 0; var total = +r.headers.get('content-length') || 0, got = 0, chunks = [], rd = r.body && r.body.getReader ? r.body.getReader() : null;
+        if (!rd) return r.blob();
+        return (function pump() { return rd.read().then(function (x) { if (x.done) return new Blob(chunks, { type: type }); chunks.push(x.value); got += x.value.length; prog(total ? got / total : 0, got); return pump(); }); })();
+      }).then(function (b) { blobUrl = URL.createObjectURL(b); ldi.style.width = '100%'; ldt.textContent = 'CARD LOADED ✓'; ldt.className = 'ok'; ready(); })
+        .catch(function () { ldt.textContent = 'WILL STREAM AT MIDNIGHT'; });
+    }
+    function setWk(ok) { wkt.textContent = ok ? 'SCREEN STAYS AWAKE ✓' : 'KEEP YOUR SCREEN ON'; wkt.className = ok ? 'ok' : ''; }
+    function wake() {   // stop the phone locking its screen while it waits for midnight
+      if (!navigator.wakeLock) return setWk(false);
+      navigator.wakeLock.request('screen').then(function (l) { wl = l; setWk(true); l.addEventListener('release', function () { wl = null; if (entered && !ended) setWk(false); }); }).catch(function () { setWk(false); });
+    }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && entered && !wl && !ended) wake(); });
     var shownOpen = false, held = false;
     setInterval(function () {
       var ms = t - Date.now(); setCd(cd, ms);
@@ -223,17 +246,17 @@
     function reveal() {
       if (revealed) return; revealed = true; B.classList.add('midnight', 'playing'); M.hardStop(); fin.classList.remove('on'); bx.className = 'bars in';
       setTimeout(function () {
-        lock.style.display = 'none'; sc.stop(); player.classList.add('on'); bx.className = 'bars out';
+        lock.style.display = 'none'; sc.stop(); useVideo(); player.classList.add('on'); bx.className = 'bars out';
         v.currentTime = 0; v.muted = false; var p = v.play();
         if (p && p.catch) p.catch(function () { v.muted = true; $('#mute').textContent = 'TAP FOR SOUND'; v.play(); });
       }, 650);
     }
     v.ontimeupdate = function () { if (v.duration) $('.prog i', player).style.width = v.currentTime / v.duration * 100 + '%'; };
-    v.onended = function () { B.classList.remove('playing'); M.release(); end.classList.add('show'); over = fx($('canvas', player), { auto: true }); over.confetti(220); over.barrage(8); };
+    v.onended = function () { if (!revealed || !swapped) return; ended = true; if (wl) wl.release(); B.classList.remove('playing'); M.release(); end.classList.add('show'); over = fx($('canvas', player), { auto: true }); over.confetti(220); over.barrage(8); };
     v.onclick = function () { v.paused ? v.play() : v.pause(); };
     $('#mute').onclick = function () { v.muted = !v.muted; this.textContent = v.muted ? 'SOUND OFF' : 'SOUND ON'; };
     $('#fs').onclick = function () { var f = player.requestFullscreen || player.webkitRequestFullscreen; if (f) f.call(player); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); };
-    $('#again').onclick = function () { end.classList.remove('show'); B.classList.add('playing'); M.hardStop(); if (over) over.stop(); v.currentTime = 0; v.play(); };
+    $('#again').onclick = function () { end.classList.remove('show'); ended = false; B.classList.add('playing'); M.hardStop(); if (over) over.stop(); v.currentTime = 0; v.play(); };
   }
 
   /* ── LANDING PAGE ── */
