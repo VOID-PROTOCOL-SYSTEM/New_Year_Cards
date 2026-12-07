@@ -1,0 +1,22 @@
+{
+  "siteUrl": "https://void-protocol-system.github.io/New_Year_Cards/",
+  "unlock": "2027-01-01T00:00:00+11:00",
+  "from": "Vaibhav",
+  "music": "videos/background.mp3",
+  "beats": "videos/background.beats.json",
+  "cards": [
+    {
+      "slug": "kaviya",
+      "name": "Kaviya",
+      "video": "videos/kaviya.mp4"
+    },
+    {
+      "slug": "aditya",
+      "name": "Aditya",
+      "video": "videos/aditya.mp4"
+    }
+  ]
+}
+
+& "C:\Users\ciphe\DataspellProjects\New_Year_Website\.venv\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v9.0.2.exe" -i videos/aditya.mp4 -c:v libx264 -crf 26 -preset slow -c:a aac -b:a 128k -movflags +faststart aditya_new.mp4 
+

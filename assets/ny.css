@@ -103,3 +103,29 @@ body{overflow-x:hidden}
 .vig{box-shadow:inset 0 0 calc(40px + var(--beat,0)*160px) rgba(255,45,120,calc(var(--beat,0)*.55))}
 .floor i{opacity:calc(.6 + var(--bass,0)*.4)}.beam{opacity:calc(.55 + var(--bass,0)*.6)}.sky-line{filter:brightness(calc(1 + var(--beat,0)*.35))}.lights{filter:brightness(calc(1 + var(--beat,0)*.8))}.cn{box-shadow:0 0 calc(12px + var(--beat,0)*22px) var(--c)}
 .stat{display:flex;flex-direction:column;align-items:center;gap:7px;font:11px var(--mono);letter-spacing:.2em;color:var(--c)}.ldb{width:min(280px,70vw);height:4px;background:rgba(255,255,255,.14)}.ldb i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--c),var(--m));box-shadow:0 0 10px var(--m);transition:width .2s}.stat .ok{color:var(--g);text-shadow:0 0 8px var(--g)}
+
+/* ── performance pass: animate only transform/opacity, no big filters or blur while animating ── */
+.halo{animation:none;transform:translate(-50%,50%);opacity:.75;will-change:transform,opacity}.sun{transform:translate(-50%,8%);will-change:transform}
+.big,.n27,.cd{transform:none;will-change:transform}.n27{filter:none}
+.u{box-shadow:0 0 14px rgba(0,245,255,.4),inset 0 0 14px rgba(0,245,255,.1)}.vig{box-shadow:none}.cn{box-shadow:0 0 12px var(--c)}
+.floor i{animation:none;background-image:none;opacity:.75;overflow:hidden}
+.floor i::before{content:'';position:absolute;left:0;right:0;top:-64px;bottom:0;background-image:linear-gradient(var(--c) 2px,transparent 2px),linear-gradient(90deg,var(--c) 2px,transparent 2px);background-size:64px 64px;animation:gridm 1.4s linear infinite;will-change:transform}
+@keyframes gridm{to{transform:translateY(64px)}}
+.beam{opacity:.6;mix-blend-mode:normal;will-change:transform}.sky-line{filter:none}.lights{filter:none}
+.pulse{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 55%,transparent 52%,rgba(255,45,120,.7));will-change:opacity}
+.wl{pointer-events:none;will-change:opacity}.wl rect,.wl circle{stroke:none}.wl circle{fill:#ff2d78}
+.w-c{animation:wn 4.3s infinite}.w-m{animation:wn 5.7s infinite -2s}.w-y{animation:wn 3.7s infinite -1s}.w-b{animation:bl 1.6s infinite}
+.refl{animation:none}
+.bg{animation:tw 2s infinite;will-change:opacity}
+.gate{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(5,4,13,.94)}
+@keyframes ringp{50%{transform:scale(1.08)}}.ring{box-shadow:0 0 30px var(--m),inset 0 0 30px rgba(255,45,120,.35)}
+.card{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(13,17,23,.9)}
+.fxb{left:210px}.vid .fxb{display:none}
+/* lite mode (default on phones): drop everything that repaints big areas */
+html.lite .bk,html.lite .cy,html.lite .taj,html.lite .wh{filter:none}
+html.lite .sky-line rect,html.lite .sky-line path{stroke-width:1.8}
+html.lite .wheel{animation:none}
+html.lite .refl,html.lite .beam,html.lite .mist,html.lite .scan,html.lite .sp{display:none}
+html.lite .glitch::before,html.lite .glitch::after{display:none}
+html.lite .n27{text-shadow:0 0 10px #fff,0 0 30px var(--m),0 0 60px var(--m)}
+html.lite .big{text-shadow:0 0 6px #fff,0 0 22px var(--c)}
